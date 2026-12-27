@@ -186,12 +186,19 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
 }
 
 async function extractPdfText(buffer: Buffer): Promise<string> {
-  // Gunakan createRequire dinamis agar Webpack Vercel tidak gagal saat build
+  // Memuat pdf-parse secara dinamis agar Webpack tidak memprosesnya saat build
   const nodeRequire = createRequire(process.cwd() + "/package.json");
   const moduleName = "pdf-" + "parse";
   const pdfMod = nodeRequire(moduleName);
 
-  // Coba API pdf-parse v2 (class PDFParse)
+  // Muat worker jika tersedia (membantu mengatasi DOMMatrix di Vercel)
+  try {
+    nodeRequire("pdf-parse/worker");
+  } catch {
+    // Jika worker tidak ada, lanjutkan saja
+  }
+
+  // API pdf-parse v2: class PDFParse
   if (pdfMod && typeof pdfMod.PDFParse === "function") {
     const parser = new pdfMod.PDFParse({ data: buffer });
     try {
@@ -204,7 +211,7 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
     }
   }
 
-  // Coba API pdf-parse v1 (function biasa)
+  // API pdf-parse v1: function
   const fn =
     typeof pdfMod === "function"
       ? pdfMod
@@ -218,7 +225,7 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
   }
 
   throw new Error(
-    "Pustaka pdf-parse tidak dapat dikenali. Silakan gunakan file .docx atau tempel teks soal secara manual."
+    "Pustaka pdf-parse tidak dikenali. Gunakan file .docx atau tempel teks manual."
   );
 }
 
@@ -286,7 +293,7 @@ export async function POST(request: Request) {
         ok: true,
         source_type: sourceType,
         drafts: [],
-        note: "Teks dokumen kosong. Kemungkinan file berupa hasil pindai/gambar (scan) sehingga butuh OCR atau input manual.",
+        note: "Teks dokumen kosong. Kemungkinan file hasil pindai/gambar (scan).",
       });
     }
 
@@ -296,7 +303,7 @@ export async function POST(request: Request) {
       ok: true,
       source_type: sourceType,
       drafts,
-      note: "Teks berhasil diekstrak. Kunci jawaban yang tidak tertulis di dokumen tidak akan ditebak; admin wajib memeriksa dan mengonfirmasi sebagai draft.",
+      note: "Teks berhasil diekstrak. Kunci jawaban tidak ditebak; admin wajib memeriksa.",
     });
   } catch (err) {
     return NextResponse.json(
