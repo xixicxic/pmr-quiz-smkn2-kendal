@@ -9,8 +9,13 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        pmr: {
+          red: "#D90429",
+          darkred: "#9B001B",
+          softred: "#FFF1F2",
+          border: "#FECDD3",
+          charcoal: "#1F2937",
+        },
       },
     },
   },
