@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import "pdf-parse/worker"; // PENTING: Inisialisasi worker untuk Vercel
 import mammoth from "mammoth";
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import { createClient } from "@/lib/supabase/server";
@@ -42,9 +43,8 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
   }
   if (current) blocks.push(current);
 
-  // Jika tidak ada penomoran soal, seluruh teks dijadikan 1 draft agar tidak hilang
   if (blocks.length === 0) {
-    blocks.push({ num: 1, lines: lines });
+    blocks.push({ num: 1, lines });
   }
 
   return blocks.map((block, index) => {
@@ -150,7 +150,6 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
       type = "case_study";
     }
 
-    // Terapkan kunci jika tertulis eksplisit (tidak menebak)
     if (
       ["multiple_choice", "multiple_choice_complex", "image_based", "media_based"].includes(type) &&
       kunciRaw
