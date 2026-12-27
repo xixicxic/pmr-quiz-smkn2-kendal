@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import "pdf-parse/worker"; // Wajib untuk Vercel/serverless
-import { PDFParse } from "pdf-parse"; // API baru pdf-parse v2
+import { createRequire } from "node:module";
 import mammoth from "mammoth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -186,6 +185,43 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
   });
 }
 
+async function extractPdfText(buffer: Buffer): Promise<string> {
+  // Gunakan createRequire dinamis agar Webpack Vercel tidak gagal saat build
+  const nodeRequire = createRequire(process.cwd() + "/package.json");
+  const moduleName = "pdf-" + "parse";
+  const pdfMod = nodeRequire(moduleName);
+
+  // Coba API pdf-parse v2 (class PDFParse)
+  if (pdfMod && typeof pdfMod.PDFParse === "function") {
+    const parser = new pdfMod.PDFParse({ data: buffer });
+    try {
+      const result = await parser.getText();
+      return result?.text || "";
+    } finally {
+      if (typeof parser.destroy === "function") {
+        await parser.destroy();
+      }
+    }
+  }
+
+  // Coba API pdf-parse v1 (function biasa)
+  const fn =
+    typeof pdfMod === "function"
+      ? pdfMod
+      : typeof pdfMod?.default === "function"
+      ? pdfMod.default
+      : null;
+
+  if (fn) {
+    const result = await fn(buffer);
+    return result?.text || "";
+  }
+
+  throw new Error(
+    "Pustaka pdf-parse tidak dapat dikenali. Silakan gunakan file .docx atau tempel teks soal secara manual."
+  );
+}
+
 export async function POST(request: Request) {
   try {
     const supabase = createClient();
@@ -233,14 +269,7 @@ export async function POST(request: Request) {
       extractedText = result.value || "";
       sourceType = "Word (.docx)";
     } else if (lowerName.endsWith(".pdf")) {
-      // Menggunakan API pdf-parse v2
-      const parser = new PDFParse({ data: buffer });
-      try {
-        const result = await parser.getText();
-        extractedText = result.text || "";
-      } finally {
-        await parser.destroy();
-      }
+      extractedText = await extractPdfText(buffer);
       sourceType = "PDF Teks";
     } else {
       return NextResponse.json(
