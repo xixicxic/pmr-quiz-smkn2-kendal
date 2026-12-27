@@ -7,11 +7,12 @@ const nextConfig = {
     ignoreBuildErrors: true,
   },
   experimental: {
+    // Konfigurasi untuk Next.js 14 agar pdf-parse & canvas tidak di-bundle
     serverComponentsExternalPackages: [
-      "mammoth",
       "pdf-parse",
-      "xlsx",
       "@napi-rs/canvas",
+      "mammoth",
+      "xlsx",
     ],
   },
 };

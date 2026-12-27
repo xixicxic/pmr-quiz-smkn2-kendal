@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { createRequire } from "node:module";
+import "pdf-parse/worker"; // Wajib untuk Vercel/serverless
+import { PDFParse } from "pdf-parse"; // API baru pdf-parse v2
+import mammoth from "mammoth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -184,10 +186,6 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
   });
 }
 
-function getNodeRequire() {
-  return createRequire(`${process.cwd()}/package.json`);
-}
-
 export async function POST(request: Request) {
   try {
     const supabase = createClient();
@@ -231,35 +229,18 @@ export async function POST(request: Request) {
     let sourceType = "";
 
     if (lowerName.endsWith(".docx")) {
-      const req = getNodeRequire();
-      const mammoth = req("mammoth");
       const result = await mammoth.extractRawText({ buffer });
-      extractedText = result?.value || "";
+      extractedText = result.value || "";
       sourceType = "Word (.docx)";
     } else if (lowerName.endsWith(".pdf")) {
-      const req = getNodeRequire();
-      const pdfMod = req("pdf-parse");
-
-      // Coba pakai pdf-parse versi baru (v2+) jika tersedia
-      if (typeof pdfMod?.PDFParse === "function") {
-        try {
-          req("pdf-parse/worker");
-        } catch {
-          // worker opsional jika sudah terpasang
-        }
-        const parser = new pdfMod.PDFParse({ data: buffer });
+      // Menggunakan API pdf-parse v2
+      const parser = new PDFParse({ data: buffer });
+      try {
         const result = await parser.getText();
-        extractedText = result?.text || "";
-      } else if (typeof pdfMod === "function") {
-        const result = await pdfMod(buffer);
-        extractedText = result?.text || "";
-      } else if (typeof pdfMod?.default === "function") {
-        const result = await pdfMod.default(buffer);
-        extractedText = result?.text || "";
-      } else {
-        throw new Error("Struktur pustaka pdf-parse tidak dikenali.");
+        extractedText = result.text || "";
+      } finally {
+        await parser.destroy();
       }
-
       sourceType = "PDF Teks";
     } else {
       return NextResponse.json(
