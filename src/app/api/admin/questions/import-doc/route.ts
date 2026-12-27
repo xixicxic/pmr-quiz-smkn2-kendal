@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
-import "pdf-parse/worker"; // PENTING: Inisialisasi worker untuk Vercel
-import mammoth from "mammoth";
-import pdfParse from "pdf-parse/lib/pdf-parse.js";
+import { createRequire } from "node:module";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -130,7 +128,9 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
       }
     }
 
-    const questionText = questionLines.join(" ").trim() || "(Teks soal belum terbaca, mohon lengkapi manual)";
+    const questionText =
+      questionLines.join(" ").trim() ||
+      "(Teks soal belum terbaca, mohon lengkapi manual)";
     const upperKunci = kunciRaw.toUpperCase();
 
     let type = "essay";
@@ -151,7 +151,9 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
     }
 
     if (
-      ["multiple_choice", "multiple_choice_complex", "image_based", "media_based"].includes(type) &&
+      ["multiple_choice", "multiple_choice_complex", "image_based", "media_based"].includes(
+        type
+      ) &&
       kunciRaw
     ) {
       const keys = kunciRaw
@@ -182,6 +184,10 @@ function parseTextToDrafts(rawText: string): ParsedDocDraft[] {
   });
 }
 
+function getNodeRequire() {
+  return createRequire(`${process.cwd()}/package.json`);
+}
+
 export async function POST(request: Request) {
   try {
     const supabase = createClient();
@@ -201,14 +207,20 @@ export async function POST(request: Request) {
       .single();
 
     if (!profile || !profile.is_active) {
-      return NextResponse.json({ ok: false, error: "Tidak memiliki akses." }, { status: 403 });
+      return NextResponse.json(
+        { ok: false, error: "Tidak memiliki akses." },
+        { status: 403 }
+      );
     }
 
     const formData = await request.formData();
     const file = formData.get("file");
 
     if (!(file instanceof File)) {
-      return NextResponse.json({ ok: false, error: "File dokumen wajib diunggah." }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "File dokumen wajib diunggah." },
+        { status: 400 }
+      );
     }
 
     const lowerName = file.name.toLowerCase();
@@ -219,12 +231,35 @@ export async function POST(request: Request) {
     let sourceType = "";
 
     if (lowerName.endsWith(".docx")) {
+      const req = getNodeRequire();
+      const mammoth = req("mammoth");
       const result = await mammoth.extractRawText({ buffer });
-      extractedText = result.value || "";
+      extractedText = result?.value || "";
       sourceType = "Word (.docx)";
     } else if (lowerName.endsWith(".pdf")) {
-      const result = await pdfParse(buffer);
-      extractedText = result.text || "";
+      const req = getNodeRequire();
+      const pdfMod = req("pdf-parse");
+
+      // Coba pakai pdf-parse versi baru (v2+) jika tersedia
+      if (typeof pdfMod?.PDFParse === "function") {
+        try {
+          req("pdf-parse/worker");
+        } catch {
+          // worker opsional jika sudah terpasang
+        }
+        const parser = new pdfMod.PDFParse({ data: buffer });
+        const result = await parser.getText();
+        extractedText = result?.text || "";
+      } else if (typeof pdfMod === "function") {
+        const result = await pdfMod(buffer);
+        extractedText = result?.text || "";
+      } else if (typeof pdfMod?.default === "function") {
+        const result = await pdfMod.default(buffer);
+        extractedText = result?.text || "";
+      } else {
+        throw new Error("Struktur pustaka pdf-parse tidak dikenali.");
+      }
+
       sourceType = "PDF Teks";
     } else {
       return NextResponse.json(
@@ -255,7 +290,10 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Gagal membaca dokumen" },
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Gagal membaca dokumen",
+      },
       { status: 500 }
     );
   }
